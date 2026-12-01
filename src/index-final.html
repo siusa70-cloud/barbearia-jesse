@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Barbearia Jessé</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #121212; color: #fff; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .container { background-color: #1e1e1e; padding: 30px; border-radius: 12px; width: 90%; max-width: 400px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5); border-top: 4px solid #d4af37; }
+        h1 { text-align: center; color: #d4af37; margin-bottom: 20px; font-size: 24px; }
+        form { display: flex; flex-direction: column; gap: 15px; }
+        input, select { padding: 12px; border-radius: 6px; border: 1px solid #333; background-color: #2a2a2a; color: #fff; font-size: 16px; }
+        input:focus, select:focus { outline: none; border-color: #d4af37; }
+        button { padding: 14px; background-color: #d4af37; color: #121212; font-weight: bold; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; margin-top: 10px; transition: 0.2s; }
+        button:hover { background-color: #b5952f; }
+        .mensagem { text-align: center; margin-top: 15px; font-weight: bold; color: #4caf50; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.3.1",
+        "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+        "firebase/app": "https://esm.sh/firebase@10.8.0/app",
+        "firebase/firestore": "https://esm.sh/firebase@10.8.0/firestore"
+      }
+    }
+    </script>
+
+    <script type="module">
+        import React, { useState, useEffect } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { initializeApp } from 'firebase/app';
+        import { getFirestore, collection, addDoc, getDocs, doc, updateDoc } from 'firebase/firestore';
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBhafICcV0CDMxMSmlsqsFVope9UEpeF0E",
+            authDomain: "barbearia-jesse-2a580.firebaseapp.com",
+            projectId: "barbearia-jesse-2a580",
+            storageBucket: "barbearia-jesse-2a580.firebasestorage.app",
+            messagingSenderId: "775407279543",
+            appId: "1:775407279543:web:40c29a9cccbc8bf4ecdc32"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        function App() {
+            const [telaAtiva, setTelaAtiva] = useState('cliente'); 
+            const [nome, setNome] = useState('');
+            const [telefone, setTelefone] = useState('');
+            const [servico, setServico] = useState('Corte');
+            const [data, setData] = useState('');
+            const [hora, setHora] = useState('');
+            const [mensagem, setMensagem] = useState('');
+            const [senha, setSenha] = useState('');
+            const [erroLogin, setErroLogin] = useState('');
+            const [agendamentos, setAgendamentos] = useState([]);
+            const [carregando, setCarregando] = useState(false);
+
+            async function agendar(e) {
+                e.preventDefault();
+                if (!nome || !telefone || !data || !hora) { setMensagem('Preencha todos os campos!'); return; }
+                try {
+                    await addDoc(collection(db, 'agendamentos'), { nome, telefone, servico, data, hora, status: 'pendente', criadoEm: new Date() });
+                    setMensagem('✅ Agendamento realizado com sucesso!');
+                    setNome(''); setTelefone(''); setData(''); setHora('');
+                } catch (error) { setMensagem('❌ Erro ao agendar.'); }
+            }
+
+            async function carregarDados() {
+                setCarregando(true);
+                try {
+                    const querySnapshot = await getDocs(collection(db, 'agendamentos'));
+                    const lista = [];
+                    querySnapshot.forEach((doc) => { lista.push({ id: doc.id, ...doc.data() }); });
+                    lista.sort((a, b) => b.criadoEm?.seconds - a.criadoEm?.seconds);
+                    setAgendamentos(lista);
+                } catch (error) { console.error("Erro ao buscar:", error); }
+                setCarregando(false);
+            }
+
+            async function mudarStatus(id, novoStatus) {
+                try {
+                    await updateDoc(doc(db, 'agendamentos', id), { status: novoStatus });
+                    setAgendamentos(agendamentos.map(ag => ag.id === id ? { ...ag, status: novoStatus } : ag));
+                } catch (error) { alert("Erro ao atualizar o status."); }
+            }
+
+            useEffect(() => {
+                if (telaAtiva === 'admin-agendamentos' || telaAtiva === 'admin-financeiro') { carregarDados(); }
+            }, [telaAtiva]);
+
+            function fazerLogin(e) {
+                e.preventDefault();
+                if (senha === '1234') { setTelaAtiva('admin-agendamentos'); setErroLogin(''); setSenha(''); }
+                else { setErroLogin('Senha incorreta. Tente novamente.'); }
+            }
+
+            function calcularFinanceiro() {
+                let total = 0, corte = 0, barba = 0, combo = 0, pendentes = 0;
+                agendamentos.forEach(ag => {
+                    if (ag.status === 'concluido') {
+                        if (ag.servico === 'Corte') { total += 35; corte += 1; }
+                        else if (ag.servico === 'Barba') { total += 25; barba += 1; }
+                        else if (ag.servico === 'Corte + Barba') { total += 55; combo += 1; }
+                    } else if (ag.status === 'pendente') { pendentes += 1; }
+                });
+                return { total, corte, barba, combo, pendentes, concluidos: corte + barba + combo };
+            }
+
+            const financeiro = calcularFinanceiro();
+
+            return React.createElement('div', { className: 'container' },
+                telaAtiva === 'cliente' && React.createElement(React.Fragment, null,
+                    React.createElement('h1', null, 'Barbearia Jessé'),
+                    React.createElement('form', { onSubmit: agendar },
+                        React.createElement('input', { type: 'text', placeholder: 'Seu nome', value: nome, onChange: (e) => setNome(e.target.value) }),
+                        React.createElement('input', { type: 'tel', placeholder: 'Telefone (WhatsApp)', value: telefone, onChange: (e) => setTelefone(e.target.value) }),
+                        React.createElement('select', { value: servico, onChange: (e) => setServico(e.target.value) },
+                            React.createElement('option', { value: 'Corte' }, 'Corte - R$ 35'),
+                            React.createElement('option', { value: 'Barba' }, 'Barba - R$ 25'),
+                            React.createElement('option', { value: 'Corte + Barba' }, 'Corte + Barba - R$ 55')
+                        ),
+                        React.createElement('select', { value: data, onChange: (e) => setData(e.target.value) },
+                            React.createElement('option', { value: '' }, 'Escolha o dia...'),
+                            ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'].map(d => React.createElement('option', { key: d, value: d }, d + '-feira'))
+                        ),
+                        React.createElement('select', { value: hora, onChange: (e) => setHora(e.target.value) },
+                            React.createElement('option', { value: '' }, 'Escolha o horário...'),
+                            ['09:00', '10:00', '11:00', '14:00', '15:00', '16:00', '17:00', '18:00'].map(h => React.createElement('option', { key: h, value: h }, h))
+                        ),
+                        React.createElement('button', { type: 'submit' }, 'Confirmar Agendamento')
+                    ),
+                    mensagem && React.createElement('p', { className: 'mensagem' }, mensagem),
+                    React.createElement('button', { onClick: () => setTelaAtiva('login'), style: { background: 'transparent', color: '#666', marginTop: '20px', fontSize: '12px' } }, 'Área do Barbeiro')
+                ),
+                telaAtiva === 'login' && React.createElement(React.Fragment, null,
+                    React.createElement('h1', null, 'Acesso Restrito'),
+                    React.createElement('form', { onSubmit: fazerLogin },
+                        React.createElement('input', { type: 'password', placeholder: 'Digite a senha', value: senha, onChange: (e) => setSenha(e.target.value) }),
+                        React.createElement('button', { type: 'submit' }, 'Entrar')
+                    ),
+                    erroLogin && React.createElement('p', { style: { color: '#f44336', textAlign: 'center', marginTop: '10px' } }, erroLogin),
+                    React.createElement('button', { onClick: () => setTelaAtiva('cliente'), style: { marginTop: '20px', background: 'transparent', color: '#666' } }, 'Voltar')
+                ),
+                (telaAtiva === 'admin-agendamentos' || telaAtiva === 'admin-financeiro') && React.createElement(React.Fragment, null,
+                    React.createElement('h1', null, telaAtiva === 'admin-agendamentos' ? 'Agendamentos' : 'Financeiro'),
+                    React.createElement('div', { style: { display: 'flex', gap: '10px', marginBottom: '20px' } },
+                        React.createElement('button', { onClick: () => setTelaAtiva('admin-agendamentos'), style: { background: telaAtiva === 'admin-agendamentos' ? '#d4af37' : '#333', color: telaAtiva === 'admin-agendamentos' ? '#000' : '#fff', fontSize: '12px' } }, 'Agendamentos'),
+                        React.createElement('button', { onClick: () => setTelaAtiva('admin-financeiro'), style: { background: telaAtiva === 'admin-financeiro' ? '#d4af37' : '#333', color: telaAtiva === 'admin-financeiro' ? '#000' : '#fff', fontSize: '12px' } }, 'Financeiro')
+                    ),
+                    carregando ? React.createElement('p', null, 'Carregando...') : React.createElement(React.Fragment, null,
+                        telaAtiva === 'admin-agendamentos' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+                            agendamentos.length === 0 ? React.createElement('p', null, 'Nenhum agendamento ainda.') : agendamentos.map(ag =>
+                                React.createElement('div', { key: ag.id, style: { background: '#2a2a2a', padding: '10px', borderRadius: '5px', borderLeft: `3px solid ${ag.status === 'concluido' ? '#4caf50' : ag.status === 'cancelado' ? '#f44336' : '#d4af37'}` } },
+                                    React.createElement('p', null, React.createElement('strong', null, ag.nome), ' - ', ag.telefone),
+                                    React.createElement('p', null, ag.servico, ' | ', ag.data, ' às ', ag.hora),
+                                    React.createElement('div', { style: { display: 'flex', gap: '5px', marginTop: '10px' } },
+                                        ag.status === 'pendente' && React.createElement(React.Fragment, null,
+                                            React.createElement('button', { onClick: () => mudarStatus(ag.id, 'concluido'), style: { background: '#4caf50', color: '#fff', fontSize: '12px', padding: '5px' } }, '✔️ Concluir'),
+                                            React.createElement('button', { onClick: () => mudarStatus(ag.id, 'cancelado'), style: { background: '#f44336', color: '#fff', fontSize: '12px', padding: '5px' } }, '❌ Cancelar')
+                                        ),
+                                        ag.status === 'concluido' && React.createElement('span', { style: { color: '#4caf50', fontSize: '12px', fontWeight: 'bold' } }, '✅ Concluído'),
+                                        ag.status === 'cancelado' && React.createElement('span', { style: { color: '#f44336', fontSize: '12px', fontWeight: 'bold' } }, '❌ Cancelado')
+                                    )
+                                )
+                            )
+                        ),
+                        telaAtiva === 'admin-financeiro' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '15px' } },
+                            React.createElement('div', { style: { background: '#2a2a2a', padding: '15px', borderRadius: '8px', borderTop: '3px solid #4caf50' } },
+                                React.createElement('h2', { style: { color: '#4caf50', fontSize: '18px', marginBottom: '5px' } }, 'Faturamento Confirmado'),
+                                React.createElement('p', { style: { fontSize: '28px', fontWeight: 'bold' } }, `R$ ${financeiro.total},00`),
+                                React.createElement('p', { style: { color: '#aaa', fontSize: '14px' } }, `${financeiro.concluidos} atendimentos concluídos`)
+                            ),
+                            React.createElement('div', { style: { background: '#2a2a2a', padding: '15px', borderRadius: '8px' } },
+                                React.createElement('h3', { style: { fontSize: '16px', marginBottom: '10px' } }, 'Detalhes (Concluídos)'),
+                                React.createElement('p', null, '✂️ Cortes: ', React.createElement('strong', null, financeiro.corte), ` (R$ ${financeiro.corte * 35},00)`),
+                                React.createElement('p', null, '🪒 Barbas: ', React.createElement('strong', null, financeiro.barba), ` (R$ ${financeiro.barba * 25},00)`),
+                                React.createElement('p', null, '💈 Combos: ', React.createElement('strong', null, financeiro.combo), ` (R$ ${financeiro.combo * 55},00)`)
+                            ),
+                            financeiro.pendentes > 0 && React.createElement('div', { style: { background: '#2a2a2a', padding: '15px', borderRadius: '8px', borderLeft: '3px solid #ff9800' } },
+                                React.createElement('p', { style: { color: '#ff9800', fontSize: '14px' } }, `⚠️ Você tem ${financeiro.pendentes} agendamento(s) pendente(s) que não estão sendo contados no faturamento.`)
+                            )
+                        )
+                    ),
+                    React.createElement('button', { onClick: () => setTelaAtiva('cliente'), style: { marginTop: '20px', background: '#333', color: '#fff' } }, 'Sair do Painel')
+                )
+            );
+        }
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(React.createElement(App));
+    </script>
+</body>
+</html>
